@@ -1,0 +1,94 @@
+// ==========================================
+// OPERACIONAL_RSI_ESTOCÁSTICO_DIVERGÊNCIA
+// Estratégia para Mini Dólar (WDO)
+// Combina RSI + Estocástico suavizado com filtro de divergências
+// Inclui alvo, stop, offset e coloração de candles.
+// ==========================================
+
+// ================== INPUTS ==================
+Input 
+   Alvo(15.00);                    // Alvo em pontos (Mini Dólar)
+   Stop(20.00);                    // Stop em pontos (Mini Dólar)
+   OffsetStop(25.00);              // Offset para Stop móvel
+   CtoEntrada(1.00);               // Contratos na entrada
+   CtoMedio(1.00);                 // Contratos adicionais (preço médio)
+   PontosMedio(10.00);             // Distância em pontos para preço médio
+   NivelCompra(10.00);             // Nível de gatilho para compras
+   NivelVenda(90.00);              // Nível de gatilho para vendas
+   PeriodoRSI(14);                 // Período do RSI
+   PeriodoStochastic(14);          // Período do Estocástico
+   SuavizacaoK(3);                 // Suavização K
+   SuavizacaoD(3);                 // Suavização D
+   NumeroDivergencia(1);           // Nº mínimo de divergências detectadas
+   NumeroCandlesEsquerda(3);       // Candles esquerda para divergência
+   NumeroCandlesDireita(3);        // Candles direita para divergência
+
+// ================= VARIÁVEIS ================
+Var
+   SinalDivC, SinalDivV,xRSI, K, D, SuavD, Det, Cont : Float;
+   SinalC, SinalV    : Boolean;
+  
+// ================== INÍCIO ==================
+Begin
+
+   // Cálculo do RSI
+   xRSI := RSI(PeriodoRSI, 0);
+
+   // Detector de divergência aplicado ao RSI
+   Det := DivergenceDetector(NumeroCandlesEsquerda, NumeroCandlesDireita, True, True, True, True, True, True, True, True, True, True, True) |1|;
+
+   // Verifica divergências
+   Se (Det <= -NumeroDivergencia) então Inicio SinalDivC := 1; SinalDivV := 0;  Fim;
+   Se (Det >= NumeroDivergencia) então  Inicio SinalDivC := 0; SinalDivV := 1; Fim;
+
+   // Plot auxiliar para depuração
+   Plot(Det);
+
+   // Estocástico do RSI
+   Se (xRSI > 0) então
+   Begin
+      K    := ((xRSI[0] - Lowest(xRSI, PeriodoStochastic)) / 
+              (Highest(xRSI, PeriodoStochastic) - Lowest(xRSI, PeriodoStochastic))) * 100;
+      D    := Media(SuavizacaoK, K);
+      SuavD := Media(SuavizacaoD, D);
+   End;
+
+   // Gatilhos de compra e venda com divergência
+   SinalC := ((SuavD[1] < NivelCompra) e (SuavD[0] > NivelCompra)) e (SinalDivC = 1);
+   SinalV := ((SuavD[1] > NivelVenda) e (SuavD[0] < NivelVenda)) e (SinalDivV = 1);
+
+   // Coloração dos candles
+   Se SinalC então PaintBar(clLime);    // Verde = Compra
+   Se SinalV então PaintBar(255);       // Vermelho = Venda
+
+// ================ ESTRATÉGIA ================
+   // Gestão de posição comprada
+   Se IsBought então
+   Begin
+      Cont := ContadorDeCandle ;
+      SellToCoverLimit(BuyPrice + Alvo);
+      SellToCoverStop (BuyPrice - Stop, BuyPrice - Stop + OffsetStop);
+   End;
+
+   // Gestão de posição vendida
+   Se IsSold então
+   Begin
+      Cont := ContadorDeCandle ;
+      BuyToCoverLimit(SellPrice - Alvo);
+      BuyToCoverStop (SellPrice + Stop, SellPrice + Stop - OffsetStop);
+   End;
+
+   // Entradas
+   Se  (HasPosition = False) e (ContadorDeCandle > Cont) entao 
+   Begin
+      Se SinalC então BuyAtMarket(CtoEntrada);
+      Se SinalV então SellShortAtMarket(CtoEntrada);
+   End;
+
+// ================== SAÍDAS ==================
+   Plot(D);
+   Plot2(SuavD);
+   Plot3(NivelCompra);
+   Plot4(NivelVenda);
+
+End;
